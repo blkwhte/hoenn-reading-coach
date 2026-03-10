@@ -1,0 +1,55 @@
+{{define "content"}}
+<div class="mb-4">
+    <a href="javascript:history.back()" class="text-decoration-none">← Back</a>
+</div>
+
+<div class="card shadow-sm border-0 mb-4">
+    <div class="card-body p-4">
+        <h2 class="card-title text-primary">{{.Assignment.Title}}</h2>
+        <p class="text-muted">Due: {{.Assignment.DueDate.Format "Jan 02, 2006"}}</p>
+        <p class="text-muted">
+            Due: {{.Assignment.DueDate.Format "Jan 02, 2006"}} | 
+            Points: {{.Assignment.MaxPoints}} </p>
+        <hr>
+        <p class="fs-5">{{.Assignment.Description}}</p>
+    </div>
+</div>
+
+{{if eq .User.Role "student"}}
+<div class="card border-primary shadow-sm">
+    <div class="card-header bg-primary text-white">
+        Submit Your Work
+    </div>
+    <div class="card-body">
+        <form action="/assignments/{{.Assignment.ID}}/submit" method="POST">
+            <div class="mb-3">
+                <label class="form-label">Your Answer / Reading Notes</label>
+                <textarea name="content" class="form-control" rows="5" required></textarea>
+            </div>
+            <button type="submit" class="btn btn-success">Turn In</button>
+        </form>
+    </div>
+</div>
+{{end}}
+
+{{if eq .User.Role "teacher"}}
+<h4 class="mt-5 mb-3">Student Submissions</h4>
+<div class="row">
+    {{range .Assignment.Submissions}}
+    <div class="col-12 mb-3">
+        <div class="card bg-light border-0">
+            <div class="card-body">
+                <h6 class="card-subtitle mb-2 text-muted">Student ID: {{.StudentID}} submitted:</h6>
+                <p class="card-text">{{.Content}}</p>
+            </div>
+        </div>
+    </div>
+    {{else}}
+    <div class="col-12">
+        <div class="alert alert-warning">No submissions yet.</div>
+    </div>
+    {{end}}
+</div>
+{{end}}
+
+{{end}}

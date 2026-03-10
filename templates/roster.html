@@ -1,0 +1,99 @@
+{{define "content"}}
+<div class="mb-4">
+    <a href="/classes" class="text-decoration-none">← Back to Classes</a>
+    <h2 class="mt-2">{{.Class.Name}} - Roster</h2>
+</div>
+
+<div class="row">
+    <div class="col-md-8">
+        <div class="card shadow-sm border-0">
+            <div class="card-body">
+                <h5 class="card-title text-primary mb-3">Enrolled Students</h5>
+                
+                {{if .Class.Students}}
+                <table class="table table-hover align-middle">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Name</th>
+                            <th>Email</th>
+                            <th>Role</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {{range .Class.Students}}
+                        <tr>
+                            <td>{{.FirstName}} {{.LastName}}</td>
+                            <td>{{.Email}}</td>
+                            <td><span class="badge bg-secondary">{{.Role}}</span></td>
+                        </tr>
+                        {{end}}
+                    </tbody>
+                </table>
+                {{else}}
+                <div class="alert alert-warning text-center">No students enrolled yet.</div>
+                {{end}}
+            </div>
+        </div>
+    </div>
+
+    {{if eq .User.Role "teacher"}}
+    <div class="col-md-4">
+        <div class="card bg-light border-0 shadow-sm">
+            <div class="card-body">
+                <h5 class="card-title">Add Student</h5>
+                <p class="small text-muted">Enter the student's email address to enroll them in this class.</p>
+                
+                <form action="/classes/{{.Class.ID}}/add-student" method="POST">
+                    <div class="mb-3">
+                        <input type="email" name="email" class="form-control" placeholder="student@example.com" required>
+                    </div>
+                    <button type="submit" class="btn btn-primary w-100">Add to Class</button>
+                </form>
+            </div>
+        </div>
+    </div>
+    {{end}}
+</div>
+<hr class="my-5">
+
+<div class="row">
+    <div class="col-md-8">
+        <h4 class="text-primary">Class Assignments</h4>
+        <div class="list-group mb-4">
+            {{range .Class.Assignments}}
+                <a href="/assignments/{{.ID}}" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center">
+                    <div>
+                        <h6 class="mb-1">{{.Title}}</h6>
+                        <small class="text-muted">Due: {{.DueDate.Format "Jan 02, 2006"}}</small>
+                    </div>
+                    <span class="badge bg-primary rounded-pill">View</span>
+                </a>
+            {{else}}
+                <div class="alert alert-light border">No assignments posted yet.</div>
+            {{end}}
+        </div>
+    </div>
+
+    {{if eq .User.Role "teacher"}}
+    <div class="col-md-4">
+        <div class="card bg-light border-0 shadow-sm">
+            <div class="card-body">
+                <h5 class="card-title">New Assignment</h5>
+                <form action="/classes/{{.Class.ID}}/assignments/new" method="POST">
+                    <div class="mb-2">
+                        <input type="text" name="title" class="form-control" placeholder="Assignment Title" required>
+                    </div>
+                    <div class="mb-2">
+                        <input type="number" name="max_points" class="form-control" placeholder="Max Points" required>
+                    </div>
+                    <div class="mb-3">
+                        <textarea name="description" class="form-control" rows="3" placeholder="Instructions..."></textarea>
+                    </div>
+                    <button type="submit" class="btn btn-success w-100">Post Assignment</button>
+                </form>
+            </div>
+        </div>
+    </div>
+    {{end}}
+</div>
+{{end}}

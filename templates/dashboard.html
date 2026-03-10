@@ -1,0 +1,24 @@
+{{define "content"}}
+<div class="row">
+    <div class="col-12">
+        <div class="p-5 mb-4 bg-white rounded-3 shadow-sm border">
+            <div class="container-fluid py-2">
+                <h1 class="display-6 fw-bold">My Dashboard</h1>
+                <p class="col-md-8 fs-5 text-muted">
+                    Welcome to the Hoenn Reading Coach platform, {{.User.FirstName}} {{.User.LastName}}.
+                </p>
+                <hr>
+                <div class="row mt-4">
+                    <div class="col-md-6">
+                        <h4>Account Details</h4>
+                        <ul class="list-group">
+                            <li class="list-group-item"><strong>Email:</strong> {{.User.Email}}</li>
+                            <li class="list-group-item"><strong>Role:</strong> <span class="badge bg-info text-dark">{{.User.Role}}</span></li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{{end}}

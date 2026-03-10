@@ -1,0 +1,29 @@
+# Compiled Go binaries
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+bin/
+hoenn-reading-coach
+
+# SQLite Database files
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+*.db-shm
+*.db-wal
+hoenn.db
+
+# Environment variables (Best practice for the future)
+.env
+
+# OS-specific hidden files
+.DS_Store
+Thumbs.db
+ehthumbs.db
+$RECYCLE.BIN/
+
+# Go vendor directory (if you ever use 'go mod vendor')
+vendor/

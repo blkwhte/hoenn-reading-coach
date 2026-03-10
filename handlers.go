@@ -1,0 +1,204 @@
+package main
+
+import (
+	"html/template"
+	"net/http"
+	"strconv"
+	"time"
+)
+
+// PageData represents the data we pass to our HTML templates
+type PageData struct {
+	User *User
+	Classes []Class
+	Class   *Class
+	Assignment *Assignment
+}
+
+// render is a helper function to parse and execute HTML templates
+func render(w http.ResponseWriter, tmpl string, data PageData) {
+	// Parse the base layout AND the specific page template
+	t, err := template.ParseFiles("templates/layout.html", "templates/"+tmpl)
+	if err != nil {
+		http.Error(w, "Error rendering template: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	
+	// Execute the "layout" template, passing in our data
+	t.ExecuteTemplate(w, "layout", data)
+}
+
+// --- Page Handlers ---
+
+func handleHome(w http.ResponseWriter, r *http.Request) {
+	http.Redirect(w, r, "/login", http.StatusSeeOther)
+}
+
+func handleLogin(w http.ResponseWriter, r *http.Request) {
+	render(w, "login.html", PageData{})
+}
+
+func handleRegisterPage(w http.ResponseWriter, r *http.Request) {
+	render(w, "register.html", PageData{})
+}
+
+func handleDashboard(w http.ResponseWriter, r *http.Request) {
+	// Our middleware stored the User in the request context
+	user, ok := r.Context().Value("user").(User)
+	if !ok {
+		http.Redirect(w, r, "/login", http.StatusTemporaryRedirect)
+		return
+	}
+
+	// Pass the user to the template so we can display their name
+	render(w, "dashboard.html", PageData{User: &user})
+}
+
+func handleClasses(w http.ResponseWriter, r *http.Request) {
+	user, ok := r.Context().Value("user").(User)
+	if !ok {
+		http.Redirect(w, r, "/login", http.StatusTemporaryRedirect)
+		return
+	}
+
+	var classes []Class
+	
+	// GORM logic based on user role
+	if user.Role == "teacher" {
+		// Find all classes where this user is the TeacherID
+		DB.Where("teacher_id = ?", user.ID).Find(&classes)
+	} else {
+		// For students, find classes through the many-to-many relationship
+		DB.Model(&user).Association("Classes").Find(&classes)
+	}
+
+	render(w, "classes.html", PageData{User: &user, Classes: classes})
+}
+
+func handleCreateClass(w http.ResponseWriter, r *http.Request) {
+	user, ok := r.Context().Value("user").(User)
+	if !ok || user.Role != "teacher" {
+		http.Error(w, "Only teachers can create classes", http.StatusUnauthorized)
+		return
+	}
+
+	className := r.FormValue("name")
+	if className != "" {
+		newClass := Class{
+			Name:      className,
+			TeacherID: user.ID,
+		}
+		DB.Create(&newClass)
+	}
+	
+	http.Redirect(w, r, "/classes", http.StatusSeeOther)
+}
+
+func handleClassRoster(w http.ResponseWriter, r *http.Request) {
+	user, ok := r.Context().Value("user").(User)
+	if !ok {
+		http.Redirect(w, r, "/login", http.StatusTemporaryRedirect)
+		return
+	}
+
+	// Extract the ID from the URL (e.g., /classes/1 -> "1")
+	idStr := r.PathValue("id")
+	classID, _ := strconv.Atoi(idStr)
+
+	var class Class
+	// Preload both Students and Assignments
+	result := DB.Preload("Students").Preload("Assignments").First(&class, classID)
+	if result.Error != nil {
+		http.Error(w, "Class not found", http.StatusNotFound)
+		return
+	}
+
+	render(w, "roster.html", PageData{User: &user, Class: &class})
+}
+
+func handleAddStudent(w http.ResponseWriter, r *http.Request) {
+	user, ok := r.Context().Value("user").(User)
+	if !ok || user.Role != "teacher" {
+		http.Error(w, "Only teachers can add students", http.StatusUnauthorized)
+		return
+	}
+
+	idStr := r.PathValue("id")
+	classID, _ := strconv.Atoi(idStr)
+	studentEmail := r.FormValue("email")
+
+	// 1. Find the student by email
+	var student User
+	result := DB.Where("email = ?", studentEmail).First(&student)
+	if result.Error != nil {
+		http.Error(w, "Student not found. Please register them first.", http.StatusNotFound)
+		return
+	}
+
+	// 2. Find the class
+	var class Class
+	DB.First(&class, classID)
+
+	// 3. Add the student to the class using GORM's Association feature
+	DB.Model(&class).Association("Students").Append(&student)
+
+	// Redirect back to the roster page
+	http.Redirect(w, r, "/classes/"+idStr, http.StatusSeeOther)
+}
+
+func handleCreateAssignment(w http.ResponseWriter, r *http.Request) {
+	user, _ := r.Context().Value("user").(User)
+	if user.Role != "teacher" {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+
+	classID, _ := strconv.Atoi(r.PathValue("id"))
+	
+	// Grab the string from the form and convert it to an integer
+	points, _ := strconv.Atoi(r.FormValue("max_points"))
+
+	assignment := Assignment{
+		ClassID:     uint(classID),
+		Title:       r.FormValue("title"),
+		Description: r.FormValue("description"),
+		MaxPoints:   points, // <-- 3. Add the parsed value here!
+		DueDate:     time.Now().AddDate(0, 0, 7), 
+	}
+	DB.Create(&assignment)
+
+	http.Redirect(w, r, "/classes/"+r.PathValue("id"), http.StatusSeeOther)
+}
+
+func handleViewAssignment(w http.ResponseWriter, r *http.Request) {
+	user, _ := r.Context().Value("user").(User)
+	assignmentID, _ := strconv.Atoi(r.PathValue("id"))
+
+	var assignment Assignment
+	// Preload the submissions so the teacher can see who turned it in
+	if err := DB.Preload("Submissions").First(&assignment, assignmentID).Error; err != nil {
+		http.Error(w, "Assignment not found", http.StatusNotFound)
+		return
+	}
+
+	render(w, "assignment.html", PageData{User: &user, Assignment: &assignment})
+}
+
+func handleSubmitAssignment(w http.ResponseWriter, r *http.Request) {
+	user, _ := r.Context().Value("user").(User)
+	if user.Role != "student" {
+		http.Error(w, "Only students can submit", http.StatusUnauthorized)
+		return
+	}
+
+	assignmentID, _ := strconv.Atoi(r.PathValue("id"))
+
+	submission := Submission{
+		AssignmentID: uint(assignmentID),
+		StudentID:    user.ID,
+		Content:      r.FormValue("content"),
+	}
+	DB.Create(&submission)
+
+	http.Redirect(w, r, "/assignments/"+r.PathValue("id"), http.StatusSeeOther)
+}

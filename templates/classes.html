@@ -1,0 +1,45 @@
+{{define "content"}}
+<div class="row mb-4">
+    <div class="col">
+        <h2>My Classes</h2>
+    </div>
+    
+    {{if eq .User.Role "teacher"}}
+    <div class="col text-end">
+        <button class="btn btn-primary" data-bs-toggle="collapse" data-bs-target="#createClassForm">
+            + New Class
+        </button>
+    </div>
+    {{end}}
+</div>
+
+{{if eq .User.Role "teacher"}}
+<div class="collapse mb-4" id="createClassForm">
+    <div class="card card-body bg-light border-primary">
+        <form action="/classes/new" method="POST" class="d-flex align-items-center">
+            <label class="me-3 fw-bold">Class Name:</label>
+            <input type="text" name="name" class="form-control w-50 me-3" placeholder="e.g., Period 1 Reading" required>
+            <button type="submit" class="btn btn-success">Create</button>
+        </form>
+    </div>
+</div>
+{{end}}
+
+<div class="row">
+    {{range .Classes}}
+    <div class="col-md-4 mb-3">
+        <div class="card shadow-sm h-100 border-start border-4 border-primary">
+            <div class="card-body">
+                <h5 class="card-title">{{.Name}}</h5>
+                <p class="text-muted small">Class ID: {{.ID}}</p>
+                <a href="/classes/{{.ID}}" class="btn btn-sm btn-outline-primary">View Roster</a>
+            </div>
+        </div>
+    </div>
+    {{else}}
+    <div class="col-12">
+        <div class="alert alert-info">No classes found. Get started by creating one!</div>
+    </div>
+    {{end}}
+</div>
+{{end}}
