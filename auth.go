@@ -1,9 +1,9 @@
 package main
 
 import (
+	"golang.org/x/crypto/bcrypt"
 	"log"
 	"net/http"
-	"golang.org/x/crypto/bcrypt"
 )
 
 // handleRegister creates a new user with a hashed password

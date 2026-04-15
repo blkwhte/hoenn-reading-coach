@@ -14,8 +14,52 @@
                         <ul class="list-group">
                             <li class="list-group-item"><strong>Email:</strong> {{.User.Email}}</li>
                             <li class="list-group-item"><strong>Role:</strong> <span class="badge bg-info text-dark">{{.User.Role}}</span></li>
+                            {{if .User.CleverUserID}}
+                            <li class="list-group-item"><strong>Clever User ID:</strong> {{.User.CleverUserID}}</li>
+                            {{end}}
+                            {{if .User.CleverDistrictID}}
+                            <li class="list-group-item"><strong>Clever District ID:</strong> {{.User.CleverDistrictID}}</li>
+                            {{end}}
+                            <li class="list-group-item">
+                                <strong>Last Clever Sync:</strong>
+                                {{if .User.CleverLastSyncAt}}
+                                    {{.User.CleverLastSyncAt.Format "Jan 02, 2006 03:04:05 PM MST"}}
+                                {{else}}
+                                    Never
+                                {{end}}
+                            </li>
                         </ul>
                     </div>
+                    <div class="col-md-6">
+                        <h4>Roster Sync</h4>
+                        <p class="text-muted">Use district-app token access to sync Clever sections/students/teachers.</p>
+                        <form action="/sync/clever" method="POST" class="mb-3">
+                            <button type="submit" class="btn btn-success">Sync Clever Roster</button>
+                        </form>
+                        <p class="small mb-1">Verification endpoints:</p>
+                        <div>
+                            <a class="btn btn-sm btn-outline-secondary me-2" href="/api/users">GET /api/users</a>
+                            <a class="btn btn-sm btn-outline-secondary" href="/api/classes">GET /api/classes</a>
+                        </div>
+                    </div>
+                </div>
+                <hr class="my-4">
+                <h4 class="mb-3">My Clever Sections</h4>
+                <div class="row">
+                    {{range .Classes}}
+                    <div class="col-md-4 mb-3">
+                        <div class="card h-100 border-start border-4 border-success">
+                            <div class="card-body">
+                                <h5 class="card-title">{{.Name}}</h5>
+                                <a href="/classes/{{.ID}}" class="btn btn-sm btn-outline-primary">Open Class</a>
+                            </div>
+                        </div>
+                    </div>
+                    {{else}}
+                    <div class="col-12">
+                        <div class="alert alert-light border">No classes yet. Run Clever sync or create one from Classes.</div>
+                    </div>
+                    {{end}}
                 </div>
             </div>
         </div>

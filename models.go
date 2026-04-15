@@ -1,27 +1,31 @@
 package main
 
 import (
-	"time"
 	"gorm.io/gorm"
+	"time"
 )
 
 // User represents students, teachers, admins, etc.
 type User struct {
 	gorm.Model
-	Email        string `gorm:"uniqueIndex;not null"`
-	PasswordHash string // Used for basic auth
-	GoogleID     *string `gorm:"uniqueIndex"`
-	FirstName    string
-	LastName     string
-	Role         string // "student", "teacher", "school_admin"
-	SchoolID     uint   
-	Classes      []Class `gorm:"many2many:user_classes;"`
+	Email            string  `gorm:"uniqueIndex;not null"`
+	PasswordHash     string  // Used for basic auth
+	GoogleID         *string `gorm:"uniqueIndex"`
+	CleverUserID     *string `gorm:"uniqueIndex"`
+	CleverDistrictID *string
+	CleverLastSyncAt *time.Time
+	FirstName        string
+	LastName         string
+	Role             string // "student", "teacher", "school_admin"
+	SchoolID         uint
+	Classes          []Class `gorm:"many2many:user_classes;"`
 }
 
 type School struct {
 	gorm.Model
-	Name  string
-	Users []User
+	Name     string
+	CleverID *string `gorm:"uniqueIndex"`
+	Users    []User
 }
 
 type Term struct {
@@ -34,12 +38,14 @@ type Term struct {
 
 type Class struct {
 	gorm.Model
-	Name        string
-	TermID      uint
-	TeacherID   uint   
-	Teacher     User   `gorm:"foreignKey:TeacherID"`
-	Students    []User `gorm:"many2many:user_classes;"`
-	Assignments []Assignment
+	Name            string
+	TermID          uint
+	TeacherID       uint
+	CleverSectionID *string `gorm:"uniqueIndex"`
+	CleverSchoolID  *string
+	Teacher         User   `gorm:"foreignKey:TeacherID"`
+	Students        []User `gorm:"many2many:user_classes;"`
+	Assignments     []Assignment
 }
 
 type Assignment struct {
@@ -56,6 +62,13 @@ type Submission struct {
 	gorm.Model
 	AssignmentID uint
 	StudentID    uint
-	Content      string // e.g., A reading fluency transcript or notes
+	Content      string // Plain text answer/notes
+	LinkURL      string // Optional link submission
 	Grade        string
+}
+
+type CleverDistrictToken struct {
+	gorm.Model
+	DistrictID  string `gorm:"uniqueIndex;not null"`
+	AccessToken string `gorm:"not null"`
 }

@@ -9,10 +9,11 @@ import (
 
 // PageData represents the data we pass to our HTML templates
 type PageData struct {
-	User *User
-	Classes []Class
-	Class   *Class
+	User       *User
+	Classes    []Class
+	Class      *Class
 	Assignment *Assignment
+	Message    string
 }
 
 // render is a helper function to parse and execute HTML templates
@@ -23,7 +24,7 @@ func render(w http.ResponseWriter, tmpl string, data PageData) {
 		http.Error(w, "Error rendering template: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
-	
+
 	// Execute the "layout" template, passing in our data
 	t.ExecuteTemplate(w, "layout", data)
 }
@@ -50,7 +51,24 @@ func handleDashboard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Pass the user to the template so we can display their name
+	var classes []Class
+	if user.Role == "teacher" {
+		DB.Where("teacher_id = ?", user.ID).Find(&classes)
+	} else {
+		DB.Model(&user).Association("Classes").Find(&classes)
+	}
+
+	// Pass the user and rostered classes to the template.
+	render(w, "dashboard.html", PageData{User: &user, Classes: classes})
+}
+
+func handleProfile(w http.ResponseWriter, r *http.Request) {
+	user, ok := r.Context().Value("user").(User)
+	if !ok {
+		http.Redirect(w, r, "/login", http.StatusTemporaryRedirect)
+		return
+	}
+
 	render(w, "dashboard.html", PageData{User: &user})
 }
 
@@ -62,7 +80,7 @@ func handleClasses(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var classes []Class
-	
+
 	// GORM logic based on user role
 	if user.Role == "teacher" {
 		// Find all classes where this user is the TeacherID
@@ -90,7 +108,7 @@ func handleCreateClass(w http.ResponseWriter, r *http.Request) {
 		}
 		DB.Create(&newClass)
 	}
-	
+
 	http.Redirect(w, r, "/classes", http.StatusSeeOther)
 }
 
@@ -154,7 +172,7 @@ func handleCreateAssignment(w http.ResponseWriter, r *http.Request) {
 	}
 
 	classID, _ := strconv.Atoi(r.PathValue("id"))
-	
+
 	// Grab the string from the form and convert it to an integer
 	points, _ := strconv.Atoi(r.FormValue("max_points"))
 
@@ -163,7 +181,7 @@ func handleCreateAssignment(w http.ResponseWriter, r *http.Request) {
 		Title:       r.FormValue("title"),
 		Description: r.FormValue("description"),
 		MaxPoints:   points, // <-- 3. Add the parsed value here!
-		DueDate:     time.Now().AddDate(0, 0, 7), 
+		DueDate:     time.Now().AddDate(0, 0, 7),
 	}
 	DB.Create(&assignment)
 
@@ -197,8 +215,29 @@ func handleSubmitAssignment(w http.ResponseWriter, r *http.Request) {
 		AssignmentID: uint(assignmentID),
 		StudentID:    user.ID,
 		Content:      r.FormValue("content"),
+		LinkURL:      r.FormValue("link_url"),
 	}
 	DB.Create(&submission)
 
 	http.Redirect(w, r, "/assignments/"+r.PathValue("id"), http.StatusSeeOther)
+}
+
+func handleGradeSubmission(w http.ResponseWriter, r *http.Request) {
+	user, _ := r.Context().Value("user").(User)
+	if user.Role != "teacher" && user.Role != "school_admin" {
+		http.Error(w, "Only teachers can grade submissions", http.StatusUnauthorized)
+		return
+	}
+
+	submissionID, _ := strconv.Atoi(r.PathValue("id"))
+	var submission Submission
+	if err := DB.First(&submission, submissionID).Error; err != nil {
+		http.Error(w, "Submission not found", http.StatusNotFound)
+		return
+	}
+
+	submission.Grade = r.FormValue("grade")
+	DB.Save(&submission)
+
+	http.Redirect(w, r, "/assignments/"+strconv.Itoa(int(submission.AssignmentID)), http.StatusSeeOther)
 }
