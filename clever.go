@@ -605,6 +605,16 @@ func upsertUserFromClever(cleverUser map[string]any, districtID *string, roleHin
 	name := asMap(cleverUser, "name")
 	firstName := asString(name, "first")
 	lastName := asString(name, "last")
+
+	// 1. Extract the SIS ID
+	extractedSisID := asString(cleverUser, "sis_id")
+
+	// 2. Safely create a pointer for it
+	var sisIDPtr *string
+	if extractedSisID != "" {
+		sisIDPtr = &extractedSisID
+	}
+
 	role := deriveLocalRoleFromClever(cleverUser, roleHint)
 
 	var user User
@@ -627,6 +637,7 @@ func upsertUserFromClever(cleverUser map[string]any, districtID *string, roleHin
 				CleverUserID: &cid,
 				FirstName:    firstName,
 				LastName:     lastName,
+				SisID:        sisIDPtr, // <--- Correctly pass the pointer here
 				Role:         role,
 			}
 			if districtID != nil && *districtID != "" {
@@ -640,9 +651,11 @@ func upsertUserFromClever(cleverUser map[string]any, districtID *string, roleHin
 		}
 	}
 
+	// Update existing user
 	user.Email = email
 	user.FirstName = firstName
 	user.LastName = lastName
+	user.SisID = sisIDPtr // <--- Correctly pass the pointer here (Capitalized!)
 	user.Role = mergeRole(user.Role, role)
 	if user.CleverUserID == nil {
 		cid := cleverID

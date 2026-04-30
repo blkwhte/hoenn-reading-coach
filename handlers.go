@@ -1,11 +1,27 @@
 package main
 
 import (
+	"encoding/json"
+	"fmt"
 	"html/template"
 	"net/http"
 	"strconv"
 	"time"
+
+	"gorm.io/gorm"
 )
+
+type DiagnosticResponse struct {
+	LastSync string           `json:"last_sync"`
+	Users    []DiagnosticUser `json:"users"`
+}
+
+type DiagnosticUser struct {
+	CleverID  string `json:"clever_id"`
+	SisID     string `json:"sis_id"`
+	AppUserID string `json:"app_user_id"`
+	Status    string `json:"status"`
+}
 
 // PageData represents the data we pass to our HTML templates
 type PageData struct {
@@ -240,4 +256,57 @@ func handleGradeSubmission(w http.ResponseWriter, r *http.Request) {
 	DB.Save(&submission)
 
 	http.Redirect(w, r, "/assignments/"+strconv.Itoa(int(submission.AssignmentID)), http.StatusSeeOther)
+}
+
+// Clever Vali testing
+func CleverDiagnosticHandler(db *gorm.DB) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		// 1. Fetch all users from the database
+		var users []User
+		if err := db.Find(&users).Error; err != nil {
+			http.Error(w, "Failed to fetch users", http.StatusInternalServerError)
+			return
+		}
+
+		// 2. Map the database users to the Diagnostic schema
+		var diagUsers []DiagnosticUser
+		for _, u := range users {
+
+			// Default to active unless your model has an IsArchived/Status field
+			status := "active"
+
+			// Safely handle the string pointer!
+			var cleverID string
+			if u.CleverUserID != nil {
+				cleverID = *u.CleverUserID
+			} else {
+				// Skip users that don't have a Clever ID (e.g., manual users)
+				// Or you can leave them in with an empty string, depending on your preference.
+				continue
+			}
+
+			var sisID string
+			if u.SisID != nil {
+				sisID = *u.SisID
+			}
+
+			diagUsers = append(diagUsers, DiagnosticUser{
+				CleverID:  cleverID,
+				SisID:     sisID,
+				AppUserID: fmt.Sprintf("%d", u.ID),
+				Status:    status,
+			})
+		}
+
+		// 3. Build the final payload
+		resp := DiagnosticResponse{
+			LastSync: time.Now().UTC().Format(time.RFC3339),
+			Users:    diagUsers,
+		}
+
+		// 4. Send the JSON response
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		json.NewEncoder(w).Encode(resp)
+	}
 }

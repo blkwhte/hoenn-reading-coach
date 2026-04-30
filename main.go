@@ -64,6 +64,9 @@ func main() {
 	mux.HandleFunc("GET /api/users", requireAuth(handleAPIUsers))
 	mux.HandleFunc("GET /api/classes", requireAuth(handleAPIClasses))
 
+	// Clever Vali testing
+	mux.HandleFunc("GET /_clever_diagnostic", CleverDiagnosticHandler(DB))
+
 	// Start the server
 	log.Println("Hoenn Reading Coach server starting on http://localhost:8080...")
 	if err := http.ListenAndServe(":8080", mux); err != nil {

@@ -1,8 +1,9 @@
 package main
 
 import (
-	"gorm.io/gorm"
 	"time"
+
+	"gorm.io/gorm"
 )
 
 // User represents students, teachers, admins, etc.
@@ -12,6 +13,7 @@ type User struct {
 	PasswordHash     string  // Used for basic auth
 	GoogleID         *string `gorm:"uniqueIndex"`
 	CleverUserID     *string `gorm:"uniqueIndex"`
+	SisID            *string
 	CleverDistrictID *string
 	CleverLastSyncAt *time.Time
 	FirstName        string
