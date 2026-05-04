@@ -607,7 +607,32 @@ func upsertUserFromClever(cleverUser map[string]any, districtID *string, roleHin
 	lastName := asString(name, "last")
 
 	// 1. Extract the SIS ID
-	extractedSisID := asString(cleverUser, "sis_id")
+	var extractedSisID string
+
+	// Check the root first (just in case they use older endpoints)
+	extractedSisID = asString(cleverUser, "sis_id")
+
+	// If it's not at the root, hunt for it inside the v3.0 'roles' object
+	if extractedSisID == "" {
+		if roles := asMap(cleverUser, "roles"); roles != nil {
+			// Check common roles where a sis_id might live
+			for _, roleName := range []string{"student", "teacher", "staff", "district_admin"} {
+				if roleObj := asMap(roles, roleName); roleObj != nil {
+					if sisID := asString(roleObj, "sis_id"); sisID != "" {
+						extractedSisID = sisID
+						break
+					}
+				}
+			}
+		}
+	}
+
+	// testing testing
+	if email == "diane.s@example.org" { // Diane is our Day 1 Edge Case
+		rawJSON, _ := json.MarshalIndent(cleverUser, "", "  ")
+		log.Printf("\n=== WIRETAP: DIANE SCHMELER ===\nRaw JSON: %s\nExtracted SIS ID: '%s'\n===============================\n", string(rawJSON), extractedSisID)
+	}
+	// ------------------------
 
 	// 2. Safely create a pointer for it
 	var sisIDPtr *string
