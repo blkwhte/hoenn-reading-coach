@@ -383,7 +383,62 @@ func saveDistrictToken(districtID, accessToken string) {
 	DB.Create(&CleverDistrictToken{DistrictID: districtID, AccessToken: accessToken})
 }
 
+func (c *cleverAPIClient) getUsers(accessToken string) ([]map[string]any, error) {
+	var allUsers []map[string]any
+
+	// Start at the beginning
+	endpoint := cleverAPIBaseURL + "/users?limit=100"
+
+	for endpoint != "" {
+		resp, err := c.getJSON(accessToken, endpoint)
+		if err != nil {
+			return nil, err
+		}
+
+		// Add this page of users to our master list
+		pageOfUsers := unwrapCleverDataArray(resp)
+		allUsers = append(allUsers, pageOfUsers...)
+
+		// Check for a "next" page link
+		endpoint = "" // Reset to blank to break the loop unless we find a link
+		if links, ok := resp["links"].([]any); ok {
+			for _, rawLink := range links {
+				linkMap, ok := rawLink.(map[string]any)
+				if ok && asString(linkMap, "rel") == "next" {
+					uri := asString(linkMap, "uri")
+					endpoint = "https://api.clever.com" + uri // Set the endpoint for the next loop
+					break
+				}
+			}
+		}
+	}
+
+	return allUsers, nil
+}
+
 func syncRosterFromClever(client *cleverAPIClient, districtToken, districtID string) error {
+	// --- PHASE 1: GLOBAL USER INGESTION ---
+	// Grab all pages of users first to ensure we don't miss unassigned staff or admins!
+	allUsers, err := client.getUsers(districtToken)
+	if err != nil {
+		return err
+	}
+
+	for _, cleverUser := range allUsers {
+		// --- THE FIX ---
+		// Check the role first. If they are a Contact/Parent (or otherwise unsupported),
+		// silently skip them so we don't spam the terminal with 1,000 warnings!
+		if role := deriveLocalRoleFromClever(cleverUser, ""); role == "" {
+			continue
+		}
+		_, err := upsertUserFromClever(cleverUser, stringPtr(districtID), "")
+		if err != nil {
+			log.Printf("Warning: Failed to save user during global sync: %v", err)
+			continue
+		}
+	}
+
+	// --- PHASE 2: SECTION INGESTION ---
 	sections, err := client.getSections(districtToken)
 	if err != nil {
 		return err
@@ -400,51 +455,38 @@ func syncRosterFromClever(client *cleverAPIClient, districtToken, districtID str
 			className = "Section " + sectionID
 		}
 
+		// 1. Sync the School for the section
 		school, _ := client.getSchoolForSection(districtToken, sectionID)
 		schoolID := asString(school, "id")
-		schoolName := asString(school, "name")
-
 		var schoolModel School
 		if schoolID != "" {
 			cid := schoolID
 			schoolLookup := DB.Where("clever_id = ?", schoolID).Limit(1).Find(&schoolModel)
-			if schoolLookup.Error != nil {
-				return schoolLookup.Error
-			}
 			if schoolLookup.RowsAffected == 0 {
-				schoolModel = School{Name: schoolName, CleverID: &cid}
+				schoolModel = School{Name: asString(school, "name"), CleverID: &cid}
 				DB.Create(&schoolModel)
-			} else if schoolName != "" && schoolModel.Name != schoolName {
-				schoolModel.Name = schoolName
-				DB.Save(&schoolModel)
 			}
 		}
 
-		teacherUsers, err := client.getUsersForSection(districtToken, sectionID, "teacher")
-		if err != nil {
-			return err
-		}
+		// 2. Fetch the teachers and students mapped to this section
+		teacherUsers, _ := client.getUsersForSection(districtToken, sectionID, "teacher")
+		studentUsers, _ := client.getUsersForSection(districtToken, sectionID, "student")
 
-		var teacher User
+		// 3. Find the Primary Teacher in our DB
+		var primaryTeacher User
 		if len(teacherUsers) > 0 {
-			teacher, err = upsertUserFromClever(teacherUsers[0], stringPtr(districtID), "teacher")
-			if err != nil {
-				return err
-			}
-			teacher.Role = "teacher"
-			DB.Save(&teacher)
+			tCleverID := asString(teacherUsers[0], "id")
+			DB.Where("clever_user_id = ?", tCleverID).First(&primaryTeacher)
 		}
 
+		// 4. Upsert the Class
 		cid := sectionID
 		var classModel Class
 		classLookup := DB.Where("clever_section_id = ?", sectionID).Limit(1).Find(&classModel)
-		if classLookup.Error != nil {
-			return classLookup.Error
-		}
 		if classLookup.RowsAffected == 0 {
 			classModel = Class{
 				Name:            className,
-				TeacherID:       teacher.ID,
+				TeacherID:       primaryTeacher.ID,
 				CleverSectionID: &cid,
 			}
 			if schoolID != "" {
@@ -453,27 +495,21 @@ func syncRosterFromClever(client *cleverAPIClient, districtToken, districtID str
 			DB.Create(&classModel)
 		} else {
 			classModel.Name = className
-			classModel.TeacherID = teacher.ID
+			classModel.TeacherID = primaryTeacher.ID
 			if schoolID != "" {
 				classModel.CleverSchoolID = &schoolID
 			}
 			DB.Save(&classModel)
 		}
 
-		studentUsers, err := client.getUsersForSection(districtToken, sectionID, "student")
-		if err != nil {
-			return err
-		}
-
+		// 5. Build the Roster (Map the pre-ingested students to the class)
 		_ = DB.Model(&classModel).Association("Students").Clear()
 		for _, studentData := range studentUsers {
-			student, err := upsertUserFromClever(studentData, stringPtr(districtID), "student")
-			if err != nil {
-				return err
+			sCleverID := asString(studentData, "id")
+			var dbStudent User
+			if err := DB.Where("clever_user_id = ?", sCleverID).First(&dbStudent).Error; err == nil {
+				_ = DB.Model(&classModel).Association("Students").Append(&dbStudent)
 			}
-			student.Role = "student"
-			DB.Save(&student)
-			_ = DB.Model(&classModel).Association("Students").Append(&student)
 		}
 	}
 
@@ -627,11 +663,12 @@ func upsertUserFromClever(cleverUser map[string]any, districtID *string, roleHin
 		}
 	}
 
-	// testing testing
-	if email == "diane.s@example.org" { // Diane is our Day 1 Edge Case
+	// --- SHIFTED WIRETAP: HUNTING FOR ID 69 ---
+	if extractedSisID == "69" {
 		rawJSON, _ := json.MarshalIndent(cleverUser, "", "  ")
-		log.Printf("\n=== WIRETAP: DIANE SCHMELER ===\nRaw JSON: %s\nExtracted SIS ID: '%s'\n===============================\n", string(rawJSON), extractedSisID)
+		log.Printf("\n=== WIRETAP: SETH SCHOEN (ID 69) ===\nRaw JSON: %s\n===============================\n", string(rawJSON))
 	}
+
 	// ------------------------
 
 	// 2. Safely create a pointer for it
