@@ -9,9 +9,9 @@ import (
 func requireAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		session, _ := store.Get(r, "hoenn-session")
-		
+
 		userID, ok := session.Values["user_id"].(uint)
-		
+
 		// If there is no user_id in the cookie, kick them back to login
 		if !ok || userID == 0 {
 			http.Redirect(w, r, "/login", http.StatusTemporaryRedirect)

@@ -1,24 +1,21 @@
 package main
 
 import (
-	"context"
 	"log"
 	"net/http"
 	"os"
 
-	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/gorilla/sessions"
-	"golang.org/x/oauth2"
 )
 
 // Global variables for simplicity in this sandbox app
 var (
-	oauth2Config oauth2.Config
-	verifier     *oidc.IDTokenVerifier
-	store        *sessions.CookieStore
+	store *sessions.CookieStore
 )
 
 func main() {
+	loadDotEnv(".env")
+
 	// 1. Initialize Session Store (Used to remember who is logged in)
 	// In production, use a secure, environment-injected random key.
 	initDB()
@@ -29,28 +26,7 @@ func main() {
 	}
 	store = sessions.NewCookieStore([]byte(sessionKey))
 
-	// 2. Initialize Google OIDC
-	ctx := context.Background()
-	provider, err := oidc.NewProvider(ctx, "https://accounts.google.com")
-	if err != nil {
-		log.Fatalf("Failed to initialize Google OIDC provider: %v", err)
-	}
-
-	// You will get these from the Google Cloud Console later
-	clientID := os.Getenv("GOOGLE_CLIENT_ID")
-	clientSecret := os.Getenv("GOOGLE_CLIENT_SECRET")
-
-	oauth2Config = oauth2.Config{
-		ClientID:     clientID,
-		ClientSecret: clientSecret,
-		RedirectURL:  "http://localhost:8080/auth/google/callback",
-		Endpoint:     provider.Endpoint(),
-		Scopes:       []string{oidc.ScopeOpenID, "profile", "email"},
-	}
-
-	verifier = provider.Verifier(&oidc.Config{ClientID: clientID})
-
-	// 3. Set up Routing (Using Go 1.22+ standard library router)
+	// 2. Set up Routing (Using Go 1.22+ standard library router)
 	mux := http.NewServeMux()
 
 	// Public Routes
@@ -61,16 +37,20 @@ func main() {
 	// Auth Routes
 	mux.HandleFunc("POST /auth/register", handleRegister) // Process registration
 	mux.HandleFunc("POST /auth/login", handleBasicLogin)  // Process login
+	mux.HandleFunc("GET /auth/clever/login", handleCleverLogin)
+	mux.HandleFunc("GET /auth/clever/callback", handleCleverCallback)
 	mux.HandleFunc("POST /logout", handleLogout)
 
 	// Protected Routes (Require a valid session)
 	mux.HandleFunc("GET /dashboard", requireAuth(handleDashboard))
 	mux.HandleFunc("GET /profile", requireAuth(handleProfile))
+	mux.HandleFunc("POST /sync/clever", requireAuth(handleCleverSync))
 
 	// Assignment Routes
 	mux.HandleFunc("POST /classes/{id}/assignments/new", requireAuth(handleCreateAssignment))
 	mux.HandleFunc("GET /assignments/{id}", requireAuth(handleViewAssignment))
 	mux.HandleFunc("POST /assignments/{id}/submit", requireAuth(handleSubmitAssignment))
+	mux.HandleFunc("POST /submissions/{id}/grade", requireAuth(handleGradeSubmission))
 
 	// Class Routes
 	mux.HandleFunc("GET /classes", requireAuth(handleClasses))
@@ -80,6 +60,13 @@ func main() {
 	mux.HandleFunc("GET /classes/{id}", requireAuth(handleClassRoster))
 	mux.HandleFunc("POST /classes/{id}/add-student", requireAuth(handleAddStudent))
 
+	// JSON API endpoints for sync verification
+	mux.HandleFunc("GET /api/users", requireAuth(handleAPIUsers))
+	mux.HandleFunc("GET /api/classes", requireAuth(handleAPIClasses))
+
+	// Clever Vali testing
+	mux.HandleFunc("GET /_clever_diagnostic", CleverDiagnosticHandler(DB))
+
 	// Start the server
 	log.Println("Hoenn Reading Coach server starting on http://localhost:8080...")
 	if err := http.ListenAndServe(":8080", mux); err != nil {
@@ -87,9 +74,6 @@ func main() {
 	}
 }
 
-// --- Stub Handlers ---
-// We will move these to separate files in the 'handlers' directory next.
-
-
-func handleBasicAuth(w http.ResponseWriter, r *http.Request) { w.Write([]byte("Processing Basic Auth...")) }
-func handleProfile(w http.ResponseWriter, r *http.Request) { w.Write([]byte("User Profile")) }
+func handleBasicAuth(w http.ResponseWriter, r *http.Request) {
+	w.Write([]byte("Processing Basic Auth..."))
+}

@@ -2,6 +2,9 @@
 <div class="mb-4">
     <a href="/classes" class="text-decoration-none">← Back to Classes</a>
     <h2 class="mt-2">{{.Class.Name}} - Roster</h2>
+    {{if .Class.CleverSectionID}}
+    <p class="text-muted mb-0">Clever Section ID: {{.Class.CleverSectionID}}</p>
+    {{end}}
 </div>
 
 <div class="row">

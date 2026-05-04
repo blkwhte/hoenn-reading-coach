@@ -32,6 +32,9 @@
             <div class="card-body">
                 <h5 class="card-title">{{.Name}}</h5>
                 <p class="text-muted small">Class ID: {{.ID}}</p>
+                {{if .CleverSectionID}}
+                <p class="small mb-2"><span class="badge bg-success">Clever Section</span> {{.CleverSectionID}}</p>
+                {{end}}
                 <a href="/classes/{{.ID}}" class="btn btn-sm btn-outline-primary">View Roster</a>
             </div>
         </div>

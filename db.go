@@ -19,7 +19,7 @@ func initDB() {
 	}
 
 	log.Println("Database connected! Running migrations...")
-	
+
 	// AutoMigrate creates/updates the database tables automatically
 	err = DB.AutoMigrate(
 		&User{},
@@ -28,10 +28,11 @@ func initDB() {
 		&Class{},
 		&Assignment{},
 		&Submission{},
+		&CleverDistrictToken{},
 	)
 	if err != nil {
 		log.Fatalf("Failed to migrate database: %v", err)
 	}
-	
+
 	log.Println("Database setup complete.")
 }
