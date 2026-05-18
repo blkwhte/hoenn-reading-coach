@@ -850,26 +850,55 @@ func (c *cleverAPIClient) getUserByID(accessToken, userID string) (map[string]an
 
 // getPaginatedList fetches all pages from a Clever list endpoint, following
 // the links[rel=next] cursor until exhausted.
+//
+// Clever v3.0 link URIs can be either relative ("/v3.0/users?starting_after=…")
+// or absolute ("https://api.clever.com/v3.0/users?starting_after=…") depending
+// on the endpoint. We normalise both forms before requesting the next page.
 func (c *cleverAPIClient) getPaginatedList(accessToken, initialEndpoint string) ([]map[string]any, error) {
 	var all []map[string]any
 	endpoint := initialEndpoint
+	page := 0
+
 	for endpoint != "" {
+		page++
 		resp, err := c.getJSON(accessToken, endpoint)
 		if err != nil {
-			return nil, err
+			// A mid-pagination error means we'd return a partial result, which
+			// is worse than failing loudly — callers can retry the whole sync.
+			return nil, fmt.Errorf("pagination error on page %d of %s: %w", page, initialEndpoint, err)
 		}
-		all = append(all, unwrapCleverDataArray(resp)...)
+
+		items := unwrapCleverDataArray(resp)
+		all = append(all, items...)
+		log.Printf("getPaginatedList: page %d — fetched %d items (total so far: %d) from %s", page, len(items), len(all), endpoint)
+
 		endpoint = ""
 		if links, ok := resp["links"].([]any); ok {
 			for _, rawLink := range links {
 				linkMap, ok := rawLink.(map[string]any)
-				if ok && asString(linkMap, "rel") == "next" {
-					endpoint = "https://api.clever.com" + asString(linkMap, "uri")
+				if !ok {
+					continue
+				}
+				if asString(linkMap, "rel") != "next" {
+					continue
+				}
+				uri := asString(linkMap, "uri")
+				if uri == "" {
 					break
 				}
+				// Normalise: if it's already absolute use it as-is,
+				// otherwise prefix with the Clever API base host.
+				if strings.HasPrefix(uri, "http://") || strings.HasPrefix(uri, "https://") {
+					endpoint = uri
+				} else {
+					endpoint = "https://api.clever.com" + uri
+				}
+				break
 			}
 		}
 	}
+
+	log.Printf("getPaginatedList: completed — %d total items from %s", len(all), initialEndpoint)
 	return all, nil
 }
 

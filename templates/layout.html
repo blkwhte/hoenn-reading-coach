@@ -16,7 +16,18 @@
             {{if .User}}
                 <span class="navbar-text text-white me-3">Hello, {{.User.FirstName}}!</span>
                 <a href="/dashboard" class="btn btn-outline-light me-2">Dashboard</a>
-                <a href="/classes" class="btn btn-outline-light me-2">Classes</a> <form action="/logout" method="POST" class="d-inline">
+                <a href="/classes" class="btn btn-outline-light me-2">Classes</a>
+                {{if eq .User.Role "district_admin"}}
+                <div class="dropdown me-2 d-inline-block">
+                    <button class="btn btn-outline-light dropdown-toggle" data-bs-toggle="dropdown">Admin</button>
+                    <ul class="dropdown-menu dropdown-menu-end">
+                        <li><a class="dropdown-item" href="/admin/users">Users</a></li>
+                        <li><a class="dropdown-item" href="/admin/sections">Sections</a></li>
+                        <li><a class="dropdown-item" href="/admin/schools">Schools</a></li>
+                    </ul>
+                </div>
+                {{end}}
+                <form action="/logout" method="POST" class="d-inline">
                     <button type="submit" class="btn btn-danger">Logout</button>
                 </form>
             {{else}}
@@ -27,7 +38,7 @@
     </div>
 </nav>
 
-<div class="container">
+<div class="{{if .WideLayout}}container-fluid px-4{{else}}container{{end}}">
     {{template "content" .}}
 </div>
 

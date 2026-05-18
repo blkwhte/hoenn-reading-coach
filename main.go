@@ -64,6 +64,11 @@ func main() {
 	mux.HandleFunc("GET /api/users", requireAuth(handleAPIUsers))
 	mux.HandleFunc("GET /api/classes", requireAuth(handleAPIClasses))
 
+	// District Admin Views
+	mux.HandleFunc("GET /admin/users", requireDistrictAdmin(handleAdminUsers))
+	mux.HandleFunc("GET /admin/sections", requireDistrictAdmin(handleAdminSections))
+	mux.HandleFunc("GET /admin/schools", requireDistrictAdmin(handleAdminSchools))
+
 	// Clever Vali testing
 	mux.HandleFunc("GET /_clever_diagnostic", CleverDiagnosticHandler(DB))
 

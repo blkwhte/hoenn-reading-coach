@@ -24,13 +24,63 @@ type DiagnosticUser struct {
 	Status    string `json:"status"`
 }
 
+// AdminUserRow is a flattened view of a user for the admin users table,
+// with all pointer fields pre-dereferenced so templates never see *string.
+type AdminUserRow struct {
+	ID              uint
+	FirstName       string
+	LastName        string
+	Email           string
+	Role            string
+	Status          string
+	SisID           string
+	CleverUserID    string // empty string if not linked
+	CleverLastSync  string // formatted date string, or ""
+}
+
+// DashboardStats holds aggregate counts shown on the district admin dashboard.
+type DashboardStats struct {
+	StudentCount     int64
+	TeacherCount     int64
+	SectionCount     int64
+	SchoolCount      int64
+	ArchivedCount    int64
+	CleverLinkedCount int64
+}
+
+// AdminSectionRow is a flattened view of a class for the admin sections table.
+type AdminSectionRow struct {
+	ID              uint
+	Name            string
+	TeacherName     string
+	StudentCount    int
+	SchoolName      string
+	CleverSectionID *string
+}
+
+// AdminSchoolRow is a flattened view of a school for the admin schools table.
+type AdminSchoolRow struct {
+	ID           uint
+	Name         string
+	SectionCount int64
+	CleverID     *string
+}
+
 // PageData represents the data we pass to our HTML templates
 type PageData struct {
-	User       *User
-	Classes    []Class
-	Class      *Class
-	Assignment *Assignment
-	Message    string
+	User         *User
+	Classes      []Class
+	Class        *Class
+	Assignment   *Assignment
+	Message      string
+	Stats        *DashboardStats
+	AdminUsers    []AdminUserRow
+	AdminSections []AdminSectionRow
+	AdminSchools  []AdminSchoolRow
+	FilterRole   string
+	FilterStatus string
+	FilterClever bool
+	WideLayout   bool // when true, layout uses container-fluid instead of container
 }
 
 // render is a helper function to parse and execute HTML templates
@@ -68,15 +118,29 @@ func handleDashboard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var classes []Class
-	if user.Role == "teacher" {
-		DB.Where("teacher_id = ?", user.ID).Find(&classes)
+	data := PageData{User: &user}
+
+	if user.Role == "district_admin" {
+		// Build aggregate stats for the district admin overview.
+		var stats DashboardStats
+		DB.Model(&User{}).Where("role = ?", "student").Count(&stats.StudentCount)
+		DB.Model(&User{}).Where("role = ?", "teacher").Count(&stats.TeacherCount)
+		DB.Model(&Class{}).Count(&stats.SectionCount)
+		DB.Model(&School{}).Count(&stats.SchoolCount)
+		DB.Model(&User{}).Where("status = ?", "archived").Count(&stats.ArchivedCount)
+		DB.Model(&User{}).Where("clever_user_id IS NOT NULL").Count(&stats.CleverLinkedCount)
+		data.Stats = &stats
 	} else {
-		DB.Model(&user).Association("Classes").Find(&classes)
+		var classes []Class
+		if user.Role == "teacher" {
+			DB.Where("teacher_id = ?", user.ID).Find(&classes)
+		} else {
+			DB.Model(&user).Association("Classes").Find(&classes)
+		}
+		data.Classes = classes
 	}
 
-	// Pass the user and rostered classes to the template.
-	render(w, "dashboard.html", PageData{User: &user, Classes: classes})
+	render(w, "dashboard.html", data)
 }
 
 func handleProfile(w http.ResponseWriter, r *http.Request) {
@@ -314,4 +378,139 @@ func CleverDiagnosticHandler(db *gorm.DB) http.HandlerFunc {
 		w.WriteHeader(http.StatusOK)
 		json.NewEncoder(w).Encode(resp)
 	}
+}
+
+// requireDistrictAdmin is a guard used by admin-only routes.
+func requireDistrictAdmin(next http.HandlerFunc) http.HandlerFunc {
+	return requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		user, ok := r.Context().Value("user").(User)
+		if !ok || user.Role != "district_admin" {
+			http.Error(w, "District admin access required", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// handleAdminUsers renders the /admin/users browsable table.
+// Supports ?role=, ?status=, and ?clever=1 query filters.
+func handleAdminUsers(w http.ResponseWriter, r *http.Request) {
+	user, _ := r.Context().Value("user").(User)
+
+	filterRole   := r.URL.Query().Get("role")
+	filterStatus := r.URL.Query().Get("status")
+	filterClever := r.URL.Query().Get("clever") == "1"
+
+	query := DB.Order("last_name asc, first_name asc")
+	if filterRole != "" {
+		query = query.Where("role = ?", filterRole)
+	}
+	if filterStatus != "" {
+		query = query.Where("status = ?", filterStatus)
+	}
+	if filterClever {
+		query = query.Where("clever_user_id IS NOT NULL")
+	}
+
+	var users []User
+	query.Find(&users)
+
+	rows := make([]AdminUserRow, 0, len(users))
+	for _, u := range users {
+		row := AdminUserRow{
+			ID:        u.ID,
+			FirstName: u.FirstName,
+			LastName:  u.LastName,
+			Email:     u.Email,
+			Role:      u.Role,
+			Status:    u.Status,
+		}
+		if u.SisID != nil {
+			row.SisID = *u.SisID
+		}
+		if u.CleverUserID != nil {
+			row.CleverUserID = *u.CleverUserID
+		}
+		if u.CleverLastSyncAt != nil {
+			row.CleverLastSync = u.CleverLastSyncAt.Format("Jan 02, 2006")
+		}
+		rows = append(rows, row)
+	}
+
+	render(w, "admin_users.html", PageData{
+		User:         &user,
+		AdminUsers:   rows,
+		FilterRole:   filterRole,
+		FilterStatus: filterStatus,
+		FilterClever: filterClever,
+		WideLayout:   true,
+	})
+}
+
+// handleAdminSections renders the /admin/sections browsable table.
+func handleAdminSections(w http.ResponseWriter, r *http.Request) {
+	user, _ := r.Context().Value("user").(User)
+
+	var classes []Class
+	DB.Preload("Teacher").Preload("Students").Order("name asc").Find(&classes)
+
+	// Build a school name lookup from CleverSchoolID -> School.Name.
+	var schools []School
+	DB.Find(&schools)
+	schoolNameByCleverID := make(map[string]string, len(schools))
+	for _, s := range schools {
+		if s.CleverID != nil {
+			schoolNameByCleverID[*s.CleverID] = s.Name
+		}
+	}
+
+	rows := make([]AdminSectionRow, 0, len(classes))
+	for _, c := range classes {
+		schoolName := ""
+		if c.CleverSchoolID != nil {
+			schoolName = schoolNameByCleverID[*c.CleverSchoolID]
+		}
+		rows = append(rows, AdminSectionRow{
+			ID:              c.ID,
+			Name:            c.Name,
+			TeacherName:     c.Teacher.FirstName + " " + c.Teacher.LastName,
+			StudentCount:    len(c.Students),
+			SchoolName:      schoolName,
+			CleverSectionID: c.CleverSectionID,
+		})
+	}
+
+	render(w, "admin_sections.html", PageData{
+		User:          &user,
+		AdminSections: rows,
+		WideLayout:    true,
+	})
+}
+
+// handleAdminSchools renders the /admin/schools browsable table.
+func handleAdminSchools(w http.ResponseWriter, r *http.Request) {
+	user, _ := r.Context().Value("user").(User)
+
+	var schools []School
+	DB.Order("name asc").Find(&schools)
+
+	rows := make([]AdminSchoolRow, 0, len(schools))
+	for _, s := range schools {
+		var sectionCount int64
+		if s.CleverID != nil {
+			DB.Model(&Class{}).Where("clever_school_id = ?", *s.CleverID).Count(&sectionCount)
+		}
+		rows = append(rows, AdminSchoolRow{
+			ID:           s.ID,
+			Name:         s.Name,
+			SectionCount: sectionCount,
+			CleverID:     s.CleverID,
+		})
+	}
+
+	render(w, "admin_schools.html", PageData{
+		User:         &user,
+		AdminSchools: rows,
+		WideLayout:   true,
+	})
 }
