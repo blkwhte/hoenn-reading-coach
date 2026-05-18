@@ -19,6 +19,7 @@ type DiagnosticResponse struct {
 type DiagnosticUser struct {
 	CleverID  string `json:"clever_id"`
 	SisID     string `json:"sis_id"`
+	Email     string `json:"email"`
 	AppUserID string `json:"app_user_id"`
 	Status    string `json:"status"`
 }
@@ -273,7 +274,10 @@ func CleverDiagnosticHandler(db *gorm.DB) http.HandlerFunc {
 		for _, u := range users {
 
 			// Default to active unless your model has an IsArchived/Status field
-			status := "active"
+			status := u.Status
+			if status == "" {
+				status = "active" // Fallback just in case
+			}
 
 			// Safely handle the string pointer!
 			var cleverID string
@@ -293,6 +297,7 @@ func CleverDiagnosticHandler(db *gorm.DB) http.HandlerFunc {
 			diagUsers = append(diagUsers, DiagnosticUser{
 				CleverID:  cleverID,
 				SisID:     sisID,
+				Email:     u.Email,
 				AppUserID: fmt.Sprintf("%d", u.ID),
 				Status:    status,
 			})

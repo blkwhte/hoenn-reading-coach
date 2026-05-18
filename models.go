@@ -14,6 +14,7 @@ type User struct {
 	GoogleID         *string `gorm:"uniqueIndex"`
 	CleverUserID     *string `gorm:"uniqueIndex"`
 	SisID            *string
+	Status           string `gorm:"default:'active'"`
 	CleverDistrictID *string
 	CleverLastSyncAt *time.Time
 	FirstName        string
